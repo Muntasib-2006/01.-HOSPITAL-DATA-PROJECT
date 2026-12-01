@@ -5,8 +5,9 @@ except Exception:
     pass
 import os
 import pandas as pd
-import numpy as np
 import streamlit as st
+import matplotlib
+matplotlib.use("Agg")  # headless-safe backend for Streamlit Cloud / servers
 import matplotlib.pyplot as plt
 
 st.set_page_config(
@@ -42,10 +43,11 @@ st.markdown("""
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 CLEANED_CSV = os.path.join(PROJECT_DIR, "3. Cleaned_Hospital_Data.csv")
 
+
 @st.cache_data
 def load_data():
-    df = pd.read_csv(CLEANED_CSV)
-    return df
+    return pd.read_csv(CLEANED_CSV)
+
 
 df_master = load_data()
 
@@ -55,7 +57,7 @@ st.sidebar.caption(f"Explore {len(df_master):,} validated records:")
 cat_col_name = "Department"
 if cat_col_name in df_master.columns:
     unique_cats = sorted(df_master[cat_col_name].dropna().unique())
-    selected_cats = st.sidebar.multiselect("Select Category:", unique_cats, default=unique_cats[:5] if len(unique_cats) > 5 else unique_cats)
+    selected_cats = st.sidebar.multiselect("Select Category:", unique_cats, default=unique_cats)
     filtered_df = df_master[df_master[cat_col_name].isin(selected_cats)]
 else:
     filtered_df = df_master
@@ -63,41 +65,63 @@ else:
 st.markdown('<div class="main-header">Hospital Emergency Admissions Intelligence Studio</div>', unsafe_allow_html=True)
 st.caption("Live Real-Time Intelligence Stream • Streamlit Framework")
 
-num_col_name = "Age"
+# ---------------------------------------------------------------------------
+# KPI cards — every value is computed from the filtered cohort.
+# ---------------------------------------------------------------------------
+total_records = len(filtered_df)
+
+if "Is_Admitted_Flag" in filtered_df.columns:
+    admitted_count = int((filtered_df["Is_Admitted_Flag"] == 1).sum())
+else:
+    admitted_count = 0
+admit_rate = (admitted_count / total_records * 100) if total_records else 0.0
+
+if "Wait_Time_Minutes" in filtered_df.columns and total_records:
+    avg_wait = float(filtered_df["Wait_Time_Minutes"].mean())
+else:
+    avg_wait = 0.0
+
+total_cells = filtered_df.shape[0] * filtered_df.shape[1]
+missing_cells = int(filtered_df.isna().sum().sum())
+data_health = (100.0 * (1 - missing_cells / total_cells)) if total_cells else 0.0
+
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.metric("Total Records", f"{len(filtered_df):,}")
+    st.metric("Total Records", f"{total_records:,}")
 with c2:
-    if num_col_name in filtered_df.columns:
-        st.metric("Aggregate Total", f"{filtered_df[num_col_name].sum():,.2f}")
-    else:
-        st.metric("Aggregate Total", "N/A")
+    st.metric("Admitted", f"{admitted_count:,}", delta=f"{admit_rate:.1f}% rate", delta_color="off")
 with c3:
-    if num_col_name in filtered_df.columns:
-        st.metric("Mean Average", f"{filtered_df[num_col_name].mean():,.2f}")
-    else:
-        st.metric("Mean Average", "N/A")
+    st.metric("Avg Wait", f"{avg_wait:,.1f} min" if total_records else "N/A")
 with c4:
-    st.metric("Data Health", "100.0%", delta="Audit Passed")
+    st.metric("Data Health", f"{data_health:.1f}%", delta=f"{missing_cells:,} blank cells", delta_color="off")
+
+if "Satisfaction_Score" in filtered_df.columns:
+    scored = int(filtered_df["Satisfaction_Score"].notna().sum())
+    st.caption(
+        f"Data Health is field-level completeness across the current cohort. "
+        f"Satisfaction was scored in {scored:,} of {total_records:,} records."
+    )
 
 st.divider()
 
 col_left, col_right = st.columns(2)
 with col_left:
     st.subheader(f"📊 Distribution by {cat_col_name}")
-    if cat_col_name in filtered_df.columns:
+    if cat_col_name in filtered_df.columns and not filtered_df.empty:
         fig, ax = plt.subplots(figsize=(6, 4))
         counts = filtered_df[cat_col_name].value_counts().head(8)
         ax.bar(counts.index.astype(str), counts.values, color="#38bdf8", edgecolor="#0f172a")
         ax.tick_params(axis='x', rotation=35)
         st.pyplot(fig)
+        plt.close(fig)
 
 with col_right:
-    st.subheader(f"📈 {num_col_name} Metric Spread")
-    if num_col_name in filtered_df.columns:
+    st.subheader("📈 Age Metric Spread")
+    if "Age" in filtered_df.columns and not filtered_df.empty:
         fig2, ax2 = plt.subplots(figsize=(6, 4))
-        ax2.hist(filtered_df[num_col_name].dropna(), bins=20, color="#10b981", edgecolor="#0f172a")
+        ax2.hist(filtered_df["Age"].dropna(), bins=20, color="#10b981", edgecolor="#0f172a")
         st.pyplot(fig2)
+        plt.close(fig2)
 
 st.subheader("📋 Filtered Cohort Data Grid")
-st.dataframe(filtered_df.head(100), use_container_width=True)
+st.dataframe(filtered_df.head(100), width="stretch")

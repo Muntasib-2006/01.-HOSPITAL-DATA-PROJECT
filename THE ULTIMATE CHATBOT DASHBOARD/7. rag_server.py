@@ -1,19 +1,20 @@
 # =============================================================================
-# PROCESS STEP 08 of 11 - Flask server, REST API & SSE streaming
+# PROCESS STEP 07 of 11 - Flask server, REST API & SSE streaming
 # =============================================================================
 """
-Hybrid Gen 3 Self-Healing RAG + Hospital Dashboard Server
-=========================================================
-Serves the 2-Tab Hospital Analytics & Self-Healing RAG Dashboard
+Hospital Dashboard Server (Analytics + Dashboard Assistant)
+===========================================================
+Serves the 2-Tab Hospital Analytics & Dashboard Assistant UI
 and exposes REST + SSE streaming endpoints for auto-indexed retrieval,
-Ollama/Gemini/Offline inference, synaptic memory, and critic repair.
+Ollama/Gemini/Offline inference, saved answers, and answer checking.
 
 Run:
-    py rag_server.py
+    py "7. rag_server.py"
 Then open:
     http://127.0.0.1:8502
 """
 
+import importlib.util
 import json
 import os
 import sys
@@ -25,16 +26,46 @@ try:
 except Exception:
     pass
 
-from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
-from flask_cors import CORS
+from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context  # noqa: E402
+from flask_cors import CORS  # noqa: E402
 
-from memory_store import SelfLearningMemoryStore
-from retrieval_engine import (
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# -----------------------------------------------------------------------------
+# Numbered-module loader
+# -----------------------------------------------------------------------------
+# Files in this folder are kept in strict ascending process order
+# ("4. memory_store.py", "5. retrieval_engine.py", "6. self_healing_core.py").
+# Python cannot import a module whose name starts with a digit, so each numbered
+# file is executed from its path and registered under its plain module name
+# before the normal imports below run.
+NUMBERED_MODULES = {
+    "memory_store": "4. memory_store.py",
+    "retrieval_engine": "5. retrieval_engine.py",
+    "self_healing_core": "6. self_healing_core.py",
+}
+
+
+def _load_numbered(module_name: str) -> None:
+    path = os.path.join(BASE_DIR, NUMBERED_MODULES[module_name])
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load numbered module: {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+
+
+for _module_name in NUMBERED_MODULES:
+    _load_numbered(_module_name)
+
+from memory_store import SelfLearningMemoryStore  # noqa: E402
+from retrieval_engine import (  # noqa: E402
     HospitalPrecisionRetrievalEngine,
     detect_local_ollama_models,
     is_ollama_online,
 )
-from self_healing_core import (
+from self_healing_core import (  # noqa: E402
     build_self_healing_context_and_prompt,
     call_llm_sync,
     compute_heuristic_groundedness,
@@ -43,11 +74,10 @@ from self_healing_core import (
     stream_llm_generator,
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
-MEMORY_DB_PATH = os.path.join(BASE_DIR, "rag_memory.db")
-UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
-DASHBOARD_HTML = "Hospital_RAG_Dashboard.html"
+MEMORY_DB_PATH = os.path.join(BASE_DIR, "9. rag_memory.db")
+UPLOADS_DIR = os.path.join(BASE_DIR, "10. uploads")
+DASHBOARD_HTML = "2. Hospital_RAG_Dashboard.html"
 
 TARGET_OLLAMA_MODELS = [
     "qwen2.5:3b",
@@ -322,7 +352,10 @@ def api_chat():
             draft_answer, pipeline_out["top_results"], query=query
         )
         llm_critic = None
-        if enable_critic and engine_mode != "offline" and not draft_answer.startswith("⚠️"):
+        # Full LLM fact-check only on Gemini. Running it (plus a repair rewrite)
+        # through Ollama on CPU adds minutes of silent waiting after the answer
+        # already streamed, so local mode uses the instant heuristic critic.
+        if enable_critic and engine_mode == "gemini" and not draft_answer.startswith("⚠️"):
             llm_critic = run_llm_faithfulness_critic(
                 query=query,
                 answer_text=draft_answer,
@@ -349,7 +382,7 @@ def api_chat():
         if (
             enable_critic
             and needs_repair
-            and engine_mode != "offline"
+            and engine_mode == "gemini"
             and pipeline_out["top_results"]
             and not draft_answer.startswith("⚠️")
         ):

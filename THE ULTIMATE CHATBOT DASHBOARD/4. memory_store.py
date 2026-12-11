@@ -1,5 +1,5 @@
 # =============================================================================
-# PROCESS STEP 05 of 11 - Persistent memory store, chunk index & adaptive weights
+# PROCESS STEP 04 of 11 - Persistent memory store, chunk index & adaptive weights
 # =============================================================================
 """
 Persistent Self-Learning Memory Store & Chunk Index (SQLite)

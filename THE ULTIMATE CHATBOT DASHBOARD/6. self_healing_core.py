@@ -1,5 +1,5 @@
 # =============================================================================
-# PROCESS STEP 07 of 11 - Query self-healing, faithfulness critic & LLM streaming
+# PROCESS STEP 06 of 11 - Query self-healing, faithfulness critic & LLM streaming
 # =============================================================================
 """
 Gen 3 Autonomous Self-Healing & Self-Learning RAG Core
@@ -152,6 +152,35 @@ def call_llm_sync(
     return "", "Offline deterministic mode."
 
 
+def _describe_active_slice(active_slice_summary: str) -> str:
+    """Turn the Tab 1 filter payload into one short, readable sentence."""
+    raw = (active_slice_summary or "").strip()
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return raw
+
+    def _label(value: str, prefix: str) -> str:
+        if not value or value == "ALL":
+            return ""
+        return f"{prefix}: {value}"
+
+    pieces = [
+        _label(str(data.get("department", "ALL")), "department"),
+        _label(str(data.get("age_group", "ALL")), "age group"),
+        _label(str(data.get("gender", "ALL")), "gender"),
+        _label(str(data.get("admission_status", "ALL")), "status"),
+    ]
+    pieces = [p for p in pieces if p]
+    patients = data.get("total_patients")
+    head = f"**Current dashboard slice:** {patients:,} patients" if isinstance(patients, int) else "**Current dashboard slice:**"
+    if pieces:
+        head += " • " + " • ".join(pieces)
+    return head
+
+
 def generate_offline_grounded_fallback(
     query: str, top_results: List[Dict[str, Any]], active_slice_summary: str = ""
 ) -> str:
@@ -162,19 +191,20 @@ def generate_offline_grounded_fallback(
     if not top_results:
         return (
             "⚠️ **No matching records or documents found in the index.** "
-            "Try clicking **Re-Index Project Folder** or uploading a document."
+            "Try clicking **Re-Index Folder** or uploading a document."
         )
 
     lines = [
-        "### 📊 Grounded Hospital Intelligence Synthesis *(Offline Retrieval Mode)*",
-        "> *Note: Local Ollama inference was unavailable or still downloading a model, so this response was synthesized deterministically from the highest-ranked retrieved sources.*",
+        "### 📊 Answer *(offline mode — built from this project's own files)*",
+        "> *No local model was used for this reply, so it was assembled from the highest-ranked files in the knowledge base.*",
         "",
     ]
-    if active_slice_summary:
-        lines.append(f"**Active Dashboard Cohort Context:** {active_slice_summary}\n")
+    slice_text = _describe_active_slice(active_slice_summary)
+    if slice_text:
+        lines.append(slice_text + "\n")
 
     lines.append(f"**Query:** `{query}`\n")
-    lines.append("#### Verified Evidence & Metrics")
+    lines.append("#### Sources")
     for idx, r in enumerate(top_results[:4], start=1):
         item = r["item"]
         excerpt = item["parent_text"].strip()
@@ -182,7 +212,7 @@ def generate_offline_grounded_fallback(
             excerpt = excerpt[:650].rsplit("\n", 1)[0] + "\n..."
         lines.append(
             f"**{idx}. `[Source: {item['source']}, Page: {item['page']}]` "
-            f"(Match: {r['score']}% | Dense: {r['dense_score']}% | BM25: {r['bm25_score']}%)**"
+            f"(Match: {r['score']}%)**"
         )
         lines.append(f"```text\n{excerpt}\n```")
 
@@ -215,7 +245,7 @@ def stream_llm_generator(
                         {"role": "user", "content": full_prompt},
                     ],
                     "stream": True,
-                    "options": {"temperature": 0.35, "num_predict": 900},
+                    "options": {"temperature": 0.35, "num_predict": 700},
                 },
                 timeout=120,
             ):
@@ -526,13 +556,16 @@ def run_self_healing_retrieval_pipeline(
             if force_heal
             else f"Initial Top Score ({initial_top_score}%) < Confidence Threshold ({heal_threshold}%)"
         )
+        # Only Gemini gets an extra LLM rewrite pass. Local Ollama on CPU is slow
+        # enough that a second generation would stall the answer for minutes, so
+        # it uses the deterministic hospital synonym expander instead.
         healed_queries, healer_source = generate_healing_queries(
             query=query,
             user_hint=user_hint,
             provider=provider,
             model_name=model_name,
             api_key=api_key,
-            use_llm_healer=(provider != "offline"),
+            use_llm_healer=(provider == "gemini"),
         )
         combined_vars = list(dict.fromkeys(pre_variations + healed_queries))
         healed_top, healed_all, healed_tele = retrieval_engine.retrieve(
@@ -625,13 +658,14 @@ def build_self_healing_context_and_prompt(
         hint_section = f"\nEXPLICIT USER TEACHING / CORRECTION TO HONOR:\n{user_correction_hint.strip()}\n"
 
     system_instruction = (
-        "You are Hospital Intelligence Studio Gen-3 Self-Healing AI — an authoritative clinical operations "
+        "You are Hospital Intelligence Studio — an authoritative clinical operations "
         "and data-engineering analyst. Answer strictly using the retrieved Grounded Context and Active Dashboard Cohort.\n"
         "Rules:\n"
         "1. Always cite sources inline using exact tags: `[Source: <filename>, Page: <page_number>]`.\n"
         "2. Never invent numbers, patient IDs, or percentages not present in the context.\n"
         "3. Preserve critical operational & data-health caveats (e.g., Satisfaction_Score is blank/unscored for 716 of 1,000 rows and never imputed; SLA target is <=30 min; severe backlog is >45 min).\n"
-        "4. Format cleanly with Markdown headings, tables, and bullet points."
+        "4. Format cleanly with Markdown headings, tables, and bullet points.\n"
+        "5. Stay concise: answer directly, do not repeat the context, and stay under ~250 words unless the user asks for a full report."
     )
 
     full_prompt = f"""GROUNDED CONTEXT FROM HYBRID RETRIEVAL PIPELINE (Enhancement Factor: {enh_factor}x):

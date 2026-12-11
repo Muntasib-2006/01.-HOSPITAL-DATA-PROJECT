@@ -1,12 +1,14 @@
 # =============================================================================
-# PROCESS STEP 03 of 11 - Re-bake the 1,000 patient rows into the generated HTML
+# PROCESS STEP 03 of 11 - Bake the 1,000 patient rows into the HTML dashboard
 # =============================================================================
 """
-Hybrid Dashboard Compiler for THE ULTIMATE CHATBOT DASHBOARD
-============================================================
-Reads the canonical cleaned hospital CSV (`THE STREAMLIT WAY/3. Cleaned_Hospital_Data.csv`
-or `THE HTML WAY/1. Cleaned_Hospital_Data.csv`) and injects `const rawPatients = [...];`
-into `Hospital_RAG_Dashboard.html` so Tab 1 always stays 100% synced with the dataset.
+Patient-Data Baker for THE ULTIMATE CHATBOT DASHBOARD
+=====================================================
+The HTML dashboard is authored first (`2. Hospital_RAG_Dashboard.html`).
+This script only refreshes its data: it reads the canonical cleaned CSV
+(`THE STREAMLIT WAY/3. Cleaned_Hospital_Data.csv` or `THE HTML WAY/1. Cleaned_Hospital_Data.csv`)
+and replaces `const rawPatients = [...];` inside that HTML, so Tab 1 always
+stays 100% synced with the dataset without touching the layout.
 """
 
 import json
@@ -19,7 +21,7 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
 STREAMLIT_CSV = os.path.join(PROJECT_ROOT, "THE STREAMLIT WAY", "3. Cleaned_Hospital_Data.csv")
 HTML_CSV = os.path.join(PROJECT_ROOT, "THE HTML WAY", "1. Cleaned_Hospital_Data.csv")
 CLEANED_CSV = STREAMLIT_CSV if os.path.exists(STREAMLIT_CSV) else HTML_CSV
-HTML_OUT = os.path.join(BASE_DIR, "Hospital_RAG_Dashboard.html")
+HTML_OUT = os.path.join(BASE_DIR, "2. Hospital_RAG_Dashboard.html")
 
 DATA_PATTERN = re.compile(r"const rawPatients\s*=\s*\[.*?\];", re.DOTALL)
 
@@ -59,7 +61,7 @@ def compile_dashboard() -> int:
     payload = "const rawPatients = " + json.dumps(records, ensure_ascii=False) + ";"
     updated, count = DATA_PATTERN.subn(lambda _m: payload, html, count=1)
     if count != 1:
-        raise RuntimeError("Could not locate `const rawPatients = [...];` placeholder in Hospital_RAG_Dashboard.html")
+        raise RuntimeError("Could not locate `const rawPatients = [...];` placeholder in 2. Hospital_RAG_Dashboard.html")
 
     with open(HTML_OUT, "w", encoding="utf-8") as f:
         f.write(updated)

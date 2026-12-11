@@ -1,5 +1,5 @@
 # =============================================================================
-# PROCESS STEP 06 of 11 - Auto-indexing + hybrid retrieval + Stage-2 re-ranking
+# PROCESS STEP 05 of 11 - Auto-indexing + hybrid retrieval + Stage-2 re-ranking
 # =============================================================================
 """
 Auto-Indexing Parent-Child + Adaptive Hybrid RRF + Stage-2 Re-Ranking Engine
